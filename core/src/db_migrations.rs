@@ -281,5 +281,11 @@ pub(crate) fn all() -> Vec<Migration> {
             sql: include_str!("../migrations/046_agent_bbs.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 47,
+            description: "allow no-auth managed model providers (auth_kind = none)",
+            sql: include_str!("../migrations/047_provider_auth_kind_none.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }

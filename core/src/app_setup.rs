@@ -28,6 +28,11 @@ pub(crate) fn setup_app(
     migration_safety_gates(app, latest_migration_version);
     register_sql_plugin_and_recover(app, migrations)?;
     open_shared_galley(app)?;
+    // Complete deferred legacy adoption when the source `app.galley` DB
+    // had diverged migrations (e.g. official Galley 0.7.x) and therefore
+    // skipped whole-directory copy before DB open. Runs after migrations
+    // so the fresh Sirius schema is ready for row-level merge.
+    crate::legacy_migration::adopt_legacy_data_post_open(app.state::<SqliteGalley>().inner());
     wire_turn_persistence(app);
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     seed_close_prefs(app);

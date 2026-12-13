@@ -20,17 +20,21 @@
 //!   the caller surfaces it to the user instead of leaving a half-filled
 //!   directory behind.
 
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use directories::BaseDirs;
 use serde::Serialize;
+use sqlx::migrate::{Migration as SqlxMigration, MigrationType};
 use sqlx::{Connection, Sqlite};
 use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri_plugin_sql::MigrationKind;
 
 use crate::app_paths;
 use crate::db::SqliteGalley;
+use crate::db_migrations;
 
 /// Event name for progress broadcasts. Carries a 0–100 percentage plus
 /// a human-readable phase so the GUI can label the bar.
@@ -571,6 +575,14 @@ pub(crate) fn adopt_legacy_data_into(
     }
 
     if !target.exists() || is_dir_empty(&target) {
+        if !source_migrations_compatible(source) {
+            eprintln!(
+                "[adopt] legacy database {src} has diverged migrations (e.g. official Galley 0.7.x); \
+                 skipping whole-directory copy and deferring to post-open row merge",
+                src = source.display()
+            );
+            return;
+        }
         match copy_dir_whole(&source, &target) {
             Ok(copied) => {
                 eprintln!(
@@ -633,6 +645,153 @@ pub fn adopt_legacy_data_on_startup() {
         return;
     }
     adopt_legacy_data_into(source.as_deref(), target.as_deref());
+}
+
+/// Post-open adoption path wired into `app_setup` right after
+/// `open_shared_galley`: handles legacy installs whose `_sqlx_migrations`
+/// diverged from Sirius (such as official Galley 0.7.x, where migration
+/// 043+ differs from Sirius's numbering) and therefore skipped
+/// whole-directory copy on pre-open startup.
+///
+/// Runs only when no adoption marker exists, the legacy DB exists, and
+/// the freshly opened Sirius DB still has zero sessions. Uses the same
+/// column-intersecting row merge (`migrate_legacy_data`) as the manual
+/// migration action, then writes the adoption marker.
+pub fn adopt_legacy_data_post_open(galley: &SqliteGalley) {
+    let target = current_config_dir();
+    let source = legacy_config_dir();
+    if target.is_none() || source.is_none() {
+        return;
+    }
+    tauri::async_runtime::block_on(adopt_legacy_data_into_open_db(
+        source.as_deref(),
+        target.as_deref(),
+        galley,
+    ));
+}
+
+/// Testable core of [`adopt_legacy_data_post_open`].
+pub(crate) async fn adopt_legacy_data_into_open_db(
+    source: Option<&Path>,
+    target: Option<&Path>,
+    galley: &SqliteGalley,
+) {
+    let Some(target) = target else {
+        return;
+    };
+    if target.join(MIGRATION_MARKER).exists() {
+        return;
+    }
+    let Some(source) = source else {
+        return;
+    };
+    if !source.join(app_paths::DB_FILENAME).is_file() {
+        return;
+    }
+    let has_sessions: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'",
+    )
+    .fetch_optional(galley.pool())
+    .await
+    .ok()
+    .flatten();
+    if has_sessions.is_none() {
+        return;
+    }
+    let existing_sessions: i64 = match sqlx::query_scalar("SELECT COUNT(*) FROM sessions")
+        .fetch_one(galley.pool())
+        .await
+    {
+        Ok(n) => n,
+        Err(e) => {
+            eprintln!("[adopt] post-open cannot inspect target sessions: {e}");
+            return;
+        }
+    };
+    if existing_sessions > 0 {
+        return;
+    }
+    match migrate_legacy_data(galley, source, target, None).await {
+        Ok(rows) => {
+            eprintln!("[adopt] post-open merged {rows} legacy rows into fresh Sirius database");
+            stamp_adopted(source, target);
+        }
+        Err(e) => eprintln!("[adopt] post-open row merge failed: {e}"),
+    }
+}
+
+/// Check whether every migration recorded in `source/workbench.db`'s
+/// `_sqlx_migrations` table exists in Sirius's bundled migration list
+/// with the exact same SQLx checksum.
+///
+/// - Returns `true` when `_sqlx_migrations` does not exist (e.g. bare/empty
+///   DB or legacy test fixtures) or when every recorded `(version, checksum)`
+///   matches Sirius's `db_migrations::all()`.
+/// - Returns `false` when the source DB contains unknown migration versions
+///   (e.g. official Galley 0.7.x's 048..057) or a version whose checksum
+///   diverged from Sirius (e.g. official 043..047), or if the DB cannot be
+///   inspected.
+fn source_migrations_compatible(source: &Path) -> bool {
+    let db_path = source.join(app_paths::DB_FILENAME);
+    let bundled: HashMap<i64, Vec<u8>> = db_migrations::all()
+        .into_iter()
+        .map(|m| {
+            let kind = match m.kind {
+                MigrationKind::Up => MigrationType::ReversibleUp,
+                MigrationKind::Down => MigrationType::ReversibleDown,
+            };
+            let checksum = SqlxMigration::new(
+                m.version,
+                Cow::Borrowed(m.description),
+                kind,
+                Cow::Borrowed(m.sql),
+                false,
+            )
+            .checksum
+            .into_owned();
+            (m.version, checksum)
+        })
+        .collect();
+
+    let result = run_on_private_runtime(move || {
+        tauri::async_runtime::block_on(async move {
+            let opts = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&db_path)
+                .read_only(true);
+            let mut conn = sqlx::SqliteConnection::connect_with(&opts)
+                .await
+                .map_err(|e| e.to_string())?;
+            let has_table: Option<i64> = sqlx::query_scalar(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
+            )
+            .fetch_optional(&mut conn)
+            .await
+            .map_err(|e| e.to_string())?;
+            if has_table.is_none() {
+                return Ok(true);
+            }
+            let rows: Vec<(i64, Vec<u8>)> =
+                sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations")
+                    .fetch_all(&mut conn)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            for (version, checksum) in rows {
+                match bundled.get(&version) {
+                    Some(expected) if expected == &checksum => {}
+                    _ => return Ok(false),
+                }
+            }
+            Ok(true)
+        })
+    });
+
+    match result {
+        Ok(compatible) => compatible,
+        Err(e) => {
+            eprintln!("[adopt] could not inspect legacy _sqlx_migrations: {e}");
+            false
+        }
+    }
 }
 
 /// Count the conversations already in the target database. Missing
@@ -1764,6 +1923,274 @@ mod tests {
             !target.join("files").join("a.txt").exists(),
             "no legacy files leaked in"
         );
+    }
+
+    /// Compatible legacy DB (e.g. Cc-kris 0.6.6 or official 0.6.x whose
+    /// `_sqlx_migrations` versions and checksums match Sirius's bundled
+    /// migrations) still takes the fast whole-directory copy path.
+    #[tokio::test]
+    async fn adopt_copies_whole_dir_when_migrations_match_bundled() {
+        let dir = TempDir::new().unwrap();
+        let legacy = make_legacy_dir(dir.path());
+        let target = dir.path().join("app.sirius");
+
+        {
+            use sqlx::sqlite::SqlitePoolOptions;
+            let pool: sqlx::SqlitePool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect(&format!(
+                    "sqlite://{}?mode=rwc",
+                    legacy.join(app_paths::DB_FILENAME).display()
+                ))
+                .await
+                .unwrap();
+            sqlx::query(
+                "CREATE TABLE _sqlx_migrations (
+                    version BIGINT PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    success BOOLEAN NOT NULL,
+                    checksum BLOB NOT NULL,
+                    execution_time BIGINT NOT NULL
+                )",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            for m in db_migrations::all().into_iter().filter(|m| m.version <= 42) {
+                let checksum = SqlxMigration::new(
+                    m.version,
+                    Cow::Borrowed(m.description),
+                    MigrationType::ReversibleUp,
+                    Cow::Borrowed(m.sql),
+                    false,
+                )
+                .checksum
+                .into_owned();
+                sqlx::query(
+                    "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (?, ?, 1, ?, 1)",
+                )
+                .bind(m.version)
+                .bind(m.description)
+                .bind(checksum)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            pool.close().await;
+        }
+
+        adopt_legacy_data_into(Some(&legacy), Some(&target));
+
+        assert!(
+            target.join(app_paths::DB_FILENAME).is_file(),
+            "compatible 0.6.x DB should be copied whole"
+        );
+        assert!(
+            target.join(MIGRATION_MARKER).is_file(),
+            "compatible whole-dir copy writes marker"
+        );
+    }
+
+    /// Diverged legacy DB (official Galley 0.7.x: 043+ checksums diverge,
+    /// unknown 052 version, extra columns like `client`/`main_chat`,
+    /// `repeat_kind = 'once'`, `auth_kind = 'none'` provider + model, and
+    /// 0.7.x-only tables) must skip whole-dir copy pre-open and then
+    /// auto-merge cleanly after Sirius runs its own migrations.
+    #[tokio::test]
+    async fn adopt_defers_diverged_07x_db_and_merges_post_open() {
+        let dir = TempDir::new().unwrap();
+        let legacy = make_legacy_dir(dir.path());
+        let target = dir.path().join("app.sirius");
+
+        // 1. Populate legacy DB with Sirius's real 001..042 schema, then
+        //    apply official 0.7.x-style diverged migrations (043..052).
+        {
+            use sqlx::sqlite::SqlitePoolOptions;
+            let pool: sqlx::SqlitePool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect(&format!(
+                    "sqlite://{}?mode=rwc",
+                    legacy.join(app_paths::DB_FILENAME).display()
+                ))
+                .await
+                .unwrap();
+            for m in db_migrations::all().into_iter().filter(|m| m.version <= 42) {
+                sqlx::raw_sql(m.sql).execute(&pool).await.unwrap();
+            }
+            sqlx::raw_sql(
+                "
+                CREATE TABLE _sqlx_migrations (
+                    version BIGINT PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    success BOOLEAN NOT NULL,
+                    checksum BLOB NOT NULL,
+                    execution_time BIGINT NOT NULL
+                );
+                INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                VALUES (43, 'upstream 043_message_session_client', 1, X'DEADBEEF', 1),
+                       (52, 'upstream 052_provider_auth_kind_none', 1, X'CAFEBABE', 1);
+
+                ALTER TABLE sessions ADD COLUMN client TEXT;
+                ALTER TABLE sessions ADD COLUMN main_chat INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE messages ADD COLUMN client TEXT;
+                CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT NOT NULL);
+                INSERT INTO todos VALUES ('t1', 'upstream only todo');
+
+                -- Widen scheduled_tasks.repeat_kind like upstream 049
+                DROP TABLE scheduled_tasks;
+                CREATE TABLE scheduled_tasks (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT,
+                    prompt TEXT NOT NULL,
+                    repeat_kind TEXT NOT NULL CHECK (repeat_kind IN ('once','daily','weekly','monthly')),
+                    weekdays TEXT,
+                    day_of_month INTEGER,
+                    time_of_day TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    last_fired_at TEXT,
+                    last_run_session_id TEXT,
+                    llm_key TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                -- Widen managed_model_providers.auth_kind like upstream 052
+                DROP TABLE managed_models;
+                DROP TABLE managed_model_providers;
+                CREATE TABLE managed_model_providers (
+                    id TEXT PRIMARY KEY,
+                    display_name TEXT NOT NULL,
+                    protocol TEXT NOT NULL CHECK (protocol IN ('anthropic', 'openai')),
+                    api_base TEXT NOT NULL,
+                    api_key_ref TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    auth_kind TEXT NOT NULL DEFAULT 'api_key'
+                        CHECK (auth_kind IN ('api_key', 'chatgpt_codex_oauth', 'none'))
+                );
+                CREATE TABLE managed_models (
+                    id TEXT PRIMARY KEY,
+                    provider_id TEXT NOT NULL REFERENCES managed_model_providers(id) ON DELETE CASCADE,
+                    display_name TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    advanced_options TEXT NOT NULL DEFAULT '{}',
+                    is_default INTEGER NOT NULL DEFAULT 0,
+                    last_validated_at TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    preset_options TEXT NOT NULL DEFAULT '{}'
+                );
+
+                INSERT INTO sessions (id, title, status, last_activity_at, created_at, updated_at, client, main_chat)
+                VALUES ('s1', 'from official 0.7.x', 'idle', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'desktop', 1);
+                INSERT INTO messages (id, session_id, turn_index, sequence, role, content, created_at, client)
+                VALUES ('m1', 's1', 0, 0, 'user', 'hello from 0.7.x', '2026-01-01T00:00:01Z', 'desktop');
+
+                INSERT INTO scheduled_tasks (id, prompt, repeat_kind, time_of_day, created_at, updated_at)
+                VALUES ('st_daily', 'daily brief', 'daily', '09:00', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+                       ('st_once', 'one-off reminder', 'once', '10:00', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+
+                INSERT INTO managed_model_providers (id, display_name, protocol, api_base, api_key_ref, created_at, updated_at, auth_kind)
+                VALUES ('p_ollama', 'Ollama Local', 'openai', 'http://localhost:11434/v1', 'ref_ollama', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'none');
+                INSERT INTO managed_models (id, provider_id, display_name, model, created_at, updated_at)
+                VALUES ('mod_ollama', 'p_ollama', 'Qwen Local', 'qwen2.5', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+                ",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            pool.close().await;
+        }
+
+        // 2. Pre-open startup hook must NOT copy the diverged DB whole or stamp marker.
+        adopt_legacy_data_into(Some(&legacy), Some(&target));
+        assert!(
+            !target.join(app_paths::DB_FILENAME).exists(),
+            "diverged 0.7.x DB must not be copied whole before migrations"
+        );
+        assert!(
+            !target.join(MIGRATION_MARKER).exists(),
+            "marker must not be written before post-open merge runs"
+        );
+
+        // 3. Simulate Sirius opening a fresh DB and running all bundled migrations (001..=047).
+        fs::create_dir_all(&target).unwrap();
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(2)
+            .connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(target.join(app_paths::DB_FILENAME))
+                    .create_if_missing(true)
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        for m in db_migrations::all() {
+            sqlx::raw_sql(m.sql).execute(&pool).await.unwrap();
+        }
+        let galley = SqliteGalley::from_pool(pool.clone());
+
+        // 4. Post-open hook merges rows + files and writes the adoption marker.
+        adopt_legacy_data_into_open_db(Some(&legacy), Some(&target), &galley).await;
+
+        let session_titles: Vec<String> =
+            sqlx::query_scalar("SELECT title FROM sessions")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(session_titles, vec!["from official 0.7.x".to_string()]);
+
+        let message_contents: Vec<String> =
+            sqlx::query_scalar("SELECT content FROM messages")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(message_contents, vec!["hello from 0.7.x".to_string()]);
+
+        let task_ids: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM scheduled_tasks")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            task_ids,
+            vec!["st_daily".to_string()],
+            "compatible daily task travels; 0.7.x-only 'once' task is skipped cleanly"
+        );
+
+        let auth_kind: String = sqlx::query_scalar(
+            "SELECT auth_kind FROM managed_model_providers WHERE id = 'p_ollama'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(auth_kind, "none", "no-auth provider survives via migration 047");
+
+        let model_name: String = sqlx::query_scalar(
+            "SELECT model FROM managed_models WHERE id = 'mod_ollama'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(model_name, "qwen2.5", "model under no-auth provider survives FK check");
+
+        assert_eq!(
+            fs::read_to_string(target.join("files").join("a.txt")).unwrap(),
+            "attachment"
+        );
+        assert!(target.join("managed-ga-state").join("memory").join("m.txt").is_file());
+        assert!(!target.join("managed-ga-state").join("temp").join("junk.bin").exists());
+        assert!(target.join(MIGRATION_MARKER).is_file());
+
+        // 5. Subsequent launch is a no-op once marked.
+        write_file(&legacy.join("files").join("later.txt"), b"after");
+        adopt_legacy_data_into_open_db(Some(&legacy), Some(&target), &galley).await;
+        assert!(!target.join("files").join("later.txt").exists());
+
+        pool.close().await;
     }
 
     // === Legacy adopt: end-to-end against real production data ===
