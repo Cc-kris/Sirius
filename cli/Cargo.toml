@@ -1,6 +1,6 @@
 [package]
 name = "galley-cli"
-version = "1.2.1"
+version = "1.2.2"
 edition = "2021"
 description = "Sirius CLI — agent-first interface to Sirius Core"
 # Workspace root lives at ../core (not in an ancestor of this crate),
