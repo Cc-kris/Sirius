@@ -3,23 +3,121 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="从 Galley 升级到 Sirius 1.2.0 的下载、安装和数据迁移指南">
-<title>从 Galley 升级到 Sirius 1.2.0</title>
+<meta name="description" content="从 Galley 升级到 Sirius v1.2.1 的 4 步简明指南">
+<title>从 Galley 升级到 Sirius（v1.2.1）</title>
 <style>
-:root{--ink:#142d4c;--muted:#536b80;--blue:#2352c5;--teal:#067367;--mint:#e2f6f1;--sky:#e8efff;--line:#d6e1ee;--paper:#fff;--bg:#f3f7fc;--warn:#fff5dc}
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}a{color:var(--blue);font-weight:650}img{display:block;max-width:100%;height:auto}button{font:inherit}
-.shell{max-width:1160px;margin:auto;padding:0 24px}.hero{background:linear-gradient(135deg,#142d4c 0%,#2352c5 58%,#0d756a 100%);color:#fff;padding:58px 0 48px}.hero-grid{display:grid;grid-template-columns:1.35fr .65fr;gap:42px;align-items:center}.eyebrow{color:#a8eee3;text-transform:uppercase;letter-spacing:.12em;font-size:13px;font-weight:700}.hero h1{font-size:clamp(34px,5vw,62px);line-height:1.13;margin:12px 0 18px;letter-spacing:0}.hero p{font-size:19px;max-width:680px;margin:0;color:#eaf3ff}.brand-mark{justify-self:end;width:min(230px,70%);aspect-ratio:1;border-radius:34px;box-shadow:0 18px 50px #071a3c66;background:#fff;padding:24px}.brand-mark img{width:100%;height:100%;object-fit:contain}.hero-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}.btn{display:inline-flex;align-items:center;justify-content:center;border-radius:10px;padding:10px 17px;text-decoration:none;font-weight:750;border:1px solid transparent}.btn-primary{background:#fff;color:var(--blue)}.btn-ghost{border-color:#b8e9e1;color:#fff}.toc{position:sticky;top:0;z-index:4;background:#ffffffeb;backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}.toc-inner{display:flex;gap:20px;overflow:auto;white-space:nowrap;padding-top:10px;padding-bottom:10px}.toc a{text-decoration:none;font-size:14px;color:var(--muted)}main{padding:38px 0 70px}.section{padding-top:26px;margin-bottom:44px}.section-title{display:flex;gap:14px;align-items:baseline;margin-bottom:18px}.section-no{font-size:14px;color:var(--teal);font-weight:800;letter-spacing:.12em}.section h2{margin:0;font-size:31px;line-height:1.2}.lead{font-size:18px;color:var(--muted);max-width:820px}.route{width:100%;border-radius:16px;box-shadow:0 10px 26px #17385c18;margin:20px 0 25px}.card-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:22px;box-shadow:0 5px 16px #17385c0b}.card h3{margin:0 0 8px;font-size:19px}.card p{margin:0;color:var(--muted)}.card small{display:block;margin-top:12px;color:var(--blue);font-weight:700;word-break:break-word}.download{display:flex;flex-direction:column;gap:11px}.download a{display:block;background:var(--sky);border-radius:9px;padding:12px 14px;text-decoration:none}.download a strong{display:block;color:var(--ink)}.download a span{font-size:13px;font-weight:500;color:var(--muted)}.figure{margin:22px 0;background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden}.figure img{width:100%}.caption{padding:10px 15px;color:var(--muted);font-size:14px}.steps{counter-reset:step;display:grid;gap:16px}.step{counter-increment:step;display:grid;grid-template-columns:42px 1fr;gap:14px;align-items:start;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px}.step:before{content:counter(step);display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--blue);color:white;font-weight:800}.step h3{margin:0 0 4px;font-size:18px}.step p{margin:0;color:var(--muted)}.note{border-left:5px solid var(--teal);background:var(--mint);padding:15px 18px;border-radius:0 10px 10px 0;margin:18px 0}.warning{border-left-color:#d79620;background:var(--warn)}.path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#eef3f8;padding:2px 6px;border-radius:5px;color:var(--ink);word-break:break-all}.feature-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}.feature-grid .figure{margin:0}.checklist{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}.check{background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:12px 15px}.check:before{content:"✓";color:var(--teal);font-weight:900;margin-right:8px}.faq{display:grid;gap:9px}.faq details{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px 16px}.faq summary{cursor:pointer;font-weight:750}.faq p{margin:8px 0 0;color:var(--muted)}footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);font-size:14px}
-@media(max-width:760px){.shell{padding:0 16px}.hero{padding:38px 0 32px}.hero-grid{grid-template-columns:1fr}.brand-mark{justify-self:start;width:105px;padding:12px;border-radius:18px}.hero p{font-size:17px}.card-grid,.feature-grid{grid-template-columns:1fr}.checklist{grid-template-columns:1fr}.section h2{font-size:26px}.toc-inner{gap:15px}.figure{margin-left:-2px;margin-right:-2px}}
+:root{--ink:#142d4c;--muted:#536b80;--blue:#2352c5;--teal:#067367;--mint:#e2f6f1;--sky:#e8efff;--line:#d6e1ee;--paper:#fff;--bg:#f4f7fb}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+a{color:var(--blue);font-weight:600;text-decoration:none}a:hover{text-decoration:underline}
+img{display:block;max-width:100%;height:auto}
+.shell{max-width:920px;margin:auto;padding:0 20px}
+.hero{background:linear-gradient(135deg,#142d4c 0%,#2352c5 62%,#0d756a 100%);color:#fff;padding:38px 0 34px}
+.hero-row{display:flex;align-items:center;justify-content:space-between;gap:24px}
+.hero h1{margin:0 0 8px;font-size:clamp(26px,4vw,40px);line-height:1.18}
+.hero p{margin:0;color:#e6f1ff;font-size:16px}
+.logo{width:76px;height:76px;flex:0 0 auto;border-radius:18px;background:#fff;padding:10px;box-shadow:0 10px 28px #071a3c55}
+.logo img{width:100%;height:100%;object-fit:contain}
+main{padding:28px 0 56px;display:grid;gap:22px}
+.step-card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:0 4px 14px #17385c0a}
+.step-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.badge{width:32px;height:32px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px;flex:0 0 auto}
+.step-head h2{margin:0;font-size:21px;line-height:1.3}
+.sub{margin:0 0 14px;color:var(--muted)}
+.dl-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.dl-item{display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#fafcff}
+.dl-item strong{display:block;font-size:16px;color:var(--ink)}
+.dl-item small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.dl-btn{display:block;text-align:center;background:var(--blue);color:#fff;padding:8px 10px;border-radius:8px;font-size:14px;font-weight:700}
+.dl-btn:hover{background:#1b43a8;text-decoration:none}
+.dl-meta{margin:12px 0 0;font-size:13.5px;color:var(--muted)}
+.list{margin:0;padding-left:20px;display:grid;gap:8px}
+.list li{color:var(--ink)}
+.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;background:#eef3f8;padding:2px 6px;border-radius:5px;word-break:break-all}
+.tip{margin:14px 0 0;padding:12px 14px;border-left:4px solid var(--teal);background:var(--mint);border-radius:0 8px 8px 0;font-size:14.5px}
+.fig{margin:16px 0 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.fig img{width:100%}
+details{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fafcff}
+summary{cursor:pointer;font-weight:700;color:var(--ink)}
+details p{margin:10px 0 0;color:var(--muted);font-size:14.5px}
+.feat-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.feat{border:1px solid var(--line);border-radius:10px;padding:14px;background:#fafcff}
+.feat strong{display:block;margin-bottom:4px;font-size:15.5px}
+.feat p{margin:0;color:var(--muted);font-size:14.5px}
+footer{padding:0 0 36px;text-align:center;color:var(--muted);font-size:13.5px}
+@media (max-width:720px){.dl-grid,.feat-grid{grid-template-columns:1fr}.hero-row{flex-direction:row}.logo{width:56px;height:56px;padding:7px}}
 </style>
 </head>
 <body>
-<header class="hero"><div class="shell hero-grid"><div><div class="eyebrow">GALLEY → SIRIUS · VERSION 1.2.0</div><h1>从 Galley 升级到 Sirius</h1><p>一份给普通用户看的图文指南：下载正确的安装包，保留旧数据，再用几分钟把熟悉的对话和附件带到 Sirius。</p><div class="hero-actions"><a class="btn btn-primary" href="#download">开始下载</a><a class="btn btn-ghost" href="#migrate">直接看迁移步骤</a></div></div><div class="brand-mark"><img src="sirius-icon-1024.png" alt="Sirius 图标"></div></div></header>
-<nav class="toc"><div class="shell toc-inner"><a href="#download">1 下载</a><a href="#install">2 安装</a><a href="#migrate">3 迁移数据</a><a href="#features">4 新功能</a><a href="#faq">常见问题</a></div></nav>
+<header class="hero">
+  <div class="shell hero-row">
+    <div>
+      <h1>从 Galley 升级到 Sirius</h1>
+      <p>最新 v1.2.1 · 安装后自动继承旧版对话与设置，全程 3 分钟</p>
+    </div>
+    <div class="logo"><img src="sirius-icon-1024.png" alt="Sirius 图标"></div>
+  </div>
+</header>
+
 <main class="shell">
-<section class="section" id="download"><div class="section-title"><span class="section-no">01 / DOWNLOAD</span><h2>先选对安装包</h2></div><p class="lead">请根据电脑系统选择一个安装包。不要下载带有 <span class="path">.sig</span>、<span class="path">.tar.gz</span> 或 <span class="path">latest.json</span> 的文件，它们不是普通用户的安装包。</p><div class="figure"><img src="pick.png" alt="Windows、Apple 芯片 Mac、Intel Mac 的安装包选择示意图"><div class="caption">不知道自己的 Mac 是哪一种？打开左上角苹果菜单 →「关于本机」：显示 Apple M 系列选 Apple 芯片版，显示 Intel 选 Intel 版。</div></div><div class="card-grid download"><div class="card"><h3>Windows 64 位</h3><p>大多数 Windows 电脑使用这个版本。</p><a href="https://github.com/Cc-kris/galley/releases/download/v1.2.0/Sirius_1.2.0_Windows_x64-setup.exe"><strong>下载 Windows 安装程序</strong><span>Sirius_1.2.0_Windows_x64-setup.exe</span></a></div><div class="card"><h3>Mac · Apple 芯片</h3><p>适用于 Apple M1、M2、M3 等芯片。</p><a href="https://github.com/Cc-kris/galley/releases/download/v1.2.0/Sirius_1.2.0_macOS_aarch64.dmg"><strong>下载 Apple 芯片版</strong><span>Sirius_1.2.0_macOS_aarch64.dmg</span></a></div><div class="card"><h3>Mac · Intel</h3><p>适用于显示 Intel 的 Mac。</p><a href="https://github.com/Cc-kris/galley/releases/download/v1.2.0/Sirius_1.2.0_macOS_x64.dmg"><strong>下载 Intel 版</strong><span>Sirius_1.2.0_macOS_x64.dmg</span></a></div></div><div class="note">官方发布页：<a href="https://github.com/Cc-kris/galley/releases/tag/v1.2.0">GitHub · Sirius v1.2.0</a>。如果某个下载按钮打不开，可以在发布页的 Assets（下载文件）里按上面的文件名寻找。</div></section>
-<section class="section" id="install"><div class="section-title"><span class="section-no">02 / INSTALL</span><h2>安装 Sirius，不要急着删 Galley</h2></div><p class="lead">新版和旧版的资料位置不同。第一次打开 Sirius 时，看不到旧对话是正常的，完成下一节的数据迁移就会回来。</p><div class="steps"><div class="step"><div><h3>先退出 Galley，并做一个备份</h3><p>等正在执行的任务结束后退出 Galley。建议把整个 <span class="path">app.galley</span> 文件夹复制到安全位置。Windows 默认位置：<span class="path">%APPDATA%\app.galley</span>；Mac 默认位置：<span class="path">~/Library/Application Support/app.galley</span>。</p></div></div><div class="step"><div><h3>打开安装包</h3><p>Windows：双击 <span class="path">.exe</span>，按安装向导完成。Mac：双击 <span class="path">.dmg</span>，把 Sirius 拖进「应用程序」文件夹。</p></div></div><div class="step"><div><h3>打开 Sirius</h3><p>按提示完成首次设置，然后进入主界面。先不要删除旧版 Galley，等确认数据迁移成功后再决定。</p></div></div></div><div class="figure"><img src="install.png" alt="Windows 安装和 Mac 拖动安装示意图"><div class="caption">安装完成后，从开始菜单或「应用程序」打开 Sirius。</div></div></section>
-<section class="section" id="migrate"><div class="section-title"><span class="section-no">03 / MIGRATE</span><h2>把旧对话和附件迁移过来</h2></div><p class="lead">Sirius 会复制旧版 Galley 的会话、附件和设置，旧目录保持原样不动。迁移完成后需要重新启动 Sirius。</p><div class="figure"><img src="migrate.png" alt="Sirius 设置运行环境中的从 Galley 迁移入口示意图"><div class="caption">入口位置：设置 → Runtime（运行环境）→ 页面底部「从 Galley 迁移」。</div></div><div class="steps"><div class="step"><div><h3>找到迁移入口</h3><p>打开「设置」，进入「Runtime（运行环境）」，向下滚动到页面底部，找到「从 Galley 迁移」。</p></div></div><div class="step"><div><h3>确认位置并开始迁移</h3><p>如果自动检测到了旧数据，确认位置正确后点击「开始迁移」。不要在迁移过程中退出 Sirius 或重新打开 Galley。</p></div></div><div class="step"><div><h3>重启并检查</h3><p>看到「迁移完成，重新启动后即可使用旧数据」后，彻底退出 Sirius 再打开。打开一条熟悉的旧对话和一个旧附件，确认它们可以正常使用。</p></div></div></div><div class="note">如果 Sirius 已经有一些数据，迁移只会补充缺少的部分，不会覆盖已有内容。迁移之后旧版 Galley 又产生了新数据时，页面会出现「同步新增数据」，点击即可补齐。</div><h3>找不到旧数据怎么办？</h3><p>先点「再次检测」。仍找不到时点「选择目录」，选择包含 <span class="path">workbench.db</span> 的整个 <span class="path">app.galley</span> 文件夹。</p><div class="figure"><img src="folder.png" alt="选择包含 workbench.db 的旧 Galley 文件夹示意图"><div class="caption">不要选择文件夹里面的某一个文件，也不要多选一层目录。</div></div><div class="note warning">备份来自另一台电脑、另一个磁盘或旧 home 目录时，也可以使用「选择目录」导入。</div></section>
-<section class="section" id="features"><div class="section-title"><span class="section-no">04 / WHAT'S NEW</span><h2>升级后，先试试这些变化</h2></div><p class="lead">下面是这次升级最值得普通用户关注的变化。它们不要求你学习新的专业术语。</p><div class="feature-grid"><div class="card"><h3>更新检查更可靠</h3><p>修复了部分安装包误提示「开发版」的问题。之后可到「设置 → 关于 → 检查更新」查看新版本。</p></div><div class="card"><h3>思考过程可以收起</h3><p>展开长回答的思考过程后，点底部「收起思考」即可回到回答，不用再滚回顶部。</p></div><div class="card"><h3>图片提问更顺畅</h3><p>给支持看图的模型添加截图，直接问图片里的内容，不需要先把图片转成文字。</p></div><div class="card"><h3>读取文件提示更清楚</h3><p>遇到图片等非文本文件时，会明确提示文件类型，减少出现一长串乱码。</p></div></div><div class="figure"><img src="features.png" alt="Sirius 计划模式下分解任务的示意图"><div class="caption">复杂任务可以先列计划，再分步骤推进；这是 Sirius 现有能力，升级后可继续使用。</div></div><div class="checklist"><div class="check">侧边栏搜索历史对话</div><div class="check">项目中整理相关资料</div><div class="check">使用计划模式拆分复杂任务</div><div class="check">设置定时任务自动开始新会话</div></div></section>
-<section class="section" id="faq"><div class="section-title"><span class="section-no">FAQ</span><h2>常见问题</h2></div><div class="faq"><details open><summary>迁移会删除 Galley 的数据吗？</summary><p>不会。迁移是复制，旧目录始终保留。确认 Sirius 中的数据正常后，再自行决定是否保留旧版。</p></details><details><summary>我只想先试用 Sirius，可以不迁移吗？</summary><p>可以。直接使用 Sirius 即可；之后到设置里的「从 Galley 迁移」再导入旧数据。</p></details><details><summary>迁移后还可以继续用 Galley 吗？</summary><p>可以，但两边会产生各自的新数据。之后回到 Sirius 的迁移页面，使用「同步新增数据」补齐旧版后来产生的内容。</p></details><details><summary>下载链接来自哪里？</summary><p>所有安装包都来自项目的 GitHub v1.2.0 发布页：<a href="https://github.com/Cc-kris/galley/releases/tag/v1.2.0">查看官方发布页</a>。</p></details></div></section>
-</main><footer><div class="shell">Sirius 1.2.0 老用户升级指南 · <a href="https://github.com/Cc-kris/galley/releases/tag/v1.2.0">查看发布说明</a><br>页面中的安装包链接指向 Cc-kris/galley 官方 GitHub Release。</div></footer>
-</body></html>
+  <section class="step-card" id="step1">
+    <div class="step-head"><span class="badge">1</span><h2>下载对应系统的安装包</h2></div>
+    <div class="dl-grid">
+      <div class="dl-item">
+        <div><strong>Windows</strong><small>64 位电脑</small></div>
+        <a class="dl-btn" href="https://github.com/Cc-kris/Sirius/releases/download/v1.2.1/Sirius_1.2.1_Windows_x64-setup.exe">下载 .exe</a>
+      </div>
+      <div class="dl-item">
+        <div><strong>Mac · Apple 芯片</strong><small> → 关于本机显示 M1–M4</small></div>
+        <a class="dl-btn" href="https://github.com/Cc-kris/Sirius/releases/download/v1.2.1/Sirius_1.2.1_macOS_aarch64.dmg">下载 Apple 版</a>
+      </div>
+      <div class="dl-item">
+        <div><strong>Mac · Intel</strong><small> → 关于本机显示 Intel</small></div>
+        <a class="dl-btn" href="https://github.com/Cc-kris/Sirius/releases/download/v1.2.1/Sirius_1.2.1_macOS_x64.dmg">下载 Intel 版</a>
+      </div>
+    </div>
+    <p class="dl-meta">全部文件见官方发布页：<a href="https://github.com/Cc-kris/Sirius/releases/tag/v1.2.1">GitHub Releases · v1.2.1</a></p>
+  </section>
+
+  <section class="step-card" id="step2">
+    <div class="step-head"><span class="badge">2</span><h2>退出旧版并安装 Sirius</h2></div>
+    <ol class="list">
+      <li>先完全退出正在运行的 Galley（<strong>旧版和原数据都不用删</strong>）。</li>
+      <li><strong>Windows</strong>：双击 <span class="code">.exe</span> 按提示安装；<strong>Mac</strong>：双击 <span class="code">.dmg</span>，把 Sirius 拖进「应用程序」。</li>
+      <li>打开 Sirius。</li>
+    </ol>
+    <div class="fig"><img src="install.png" alt="Windows 和 Mac 安装示意图"></div>
+    <details>
+      <summary>Mac 提示「无法打开」或想提前手动备份？</summary>
+      <p>Mac 若拦截打开，在终端执行：<span class="code">xattr -dr com.apple.quarantine /Applications/Sirius.app</span></p>
+      <p>如需手动备份，复制整个 <span class="code">app.galley</span> 文件夹即可：Windows 在 <span class="code">%APPDATA%\app.galley</span>，Mac 在 <span class="code">~/Library/Application Support/app.galley</span>。</p>
+    </details>
+  </section>
+
+  <section class="step-card" id="step3">
+    <div class="step-head"><span class="badge">3</span><h2>核对旧数据（自动继承）</h2></div>
+    <p class="sub">v1.2.1 首次启动会自动复制旧版 Galley 的对话、附件和设置，原目录保持不动。打开后看到历史记录就完成了。</p>
+    <div class="tip"><strong>如果打开后没看到旧数据：</strong>引导页会显示「从旧版 Galley 恢复数据」，直接点<strong>一键恢复</strong>；若已进入主界面，到「设置 → 运行环境」最底部点<strong>开始迁移</strong>，完成后重启 Sirius。</div>
+    <div class="fig"><img src="migrate.png" alt="设置-运行环境中的从 Galley 迁移入口"></div>
+    <details>
+      <summary>没检测到旧目录，或之后又用了旧版 Galley 怎么办？</summary>
+      <p>点「选择目录」，选中包含 <span class="code">workbench.db</span> 的整个 <span class="code">app.galley</span> 文件夹（不要点进里面的单个文件）。</p>
+      <div class="fig"><img src="folder.png" alt="选择包含 workbench.db 的 app.galley 文件夹"></div>
+      <p>如果之后又在旧版产生了新对话，回到同一页面点「同步新增数据」即可补齐，不会覆盖已有内容。</p>
+    </details>
+  </section>
+
+  <section class="step-card" id="step4">
+    <div class="step-head"><span class="badge">4</span><h2>升级后主要变化</h2></div>
+    <div class="feat-grid">
+      <div class="feat"><strong>自动接管旧数据</strong><p>启动自动继承 Galley 对话与设置，也支持引导页一键恢复。</p></div>
+      <div class="feat"><strong>应用内直接更新</strong><p>修复了误报「开发版」的问题，后续可在「设置 → 关于 → 检查更新」升级。</p></div>
+      <div class="feat"><strong>思考过程一键收起</strong><p>展开长思考后，底部新增「收起思考」按钮，不用再滚回顶部。</p></div>
+      <div class="feat"><strong>截图与文件识别更稳</strong><p>支持直接发截图提问；读取图片等非文本文件会明确提示，不再刷乱码。</p></div>
+    </div>
+  </section>
+</main>
+
+<footer>Sirius v1.2.1 升级指南</footer>
+</body>
+</html>
