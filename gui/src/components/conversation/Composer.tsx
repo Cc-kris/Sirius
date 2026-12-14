@@ -499,6 +499,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(
         !disabled &&
         !stopMode &&
         !effectiveGoalArmed &&
+        // A non-goal armed mode renders ComposerModeEyebrow in normal flow
+        // above the textarea; the ghost overlay is absolutely positioned at
+        // the textarea's top, so both would land on the same line (issue #10).
+        !armedMode &&
         !hasPendingImages,
     );
 
@@ -547,6 +551,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(
           );
           if (accepted === false) return;
           resetDraftAfterSubmit();
+          // A mode is one turn's framing, not a sticky setting: the eyebrow
+          // used to stay armed after the send, so the next message silently
+          // became another `/hive ...` (issue #10).
+          setArmedMode(null);
+          setModeArg("");
+          setModeParams({});
         };
         if (armedMode !== "hive") {
           send();

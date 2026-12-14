@@ -7,6 +7,45 @@ elif hasattr(sys.stderr, 'reconfigure'): sys.stderr.reconfigure(errors='replace'
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from llmcore import reload_mykeys, ToolClient, MixinSession, NativeToolClient, NativeClaudeSession, NativeOAISession, resolve_client
+
+def _install_managed_model_backend():
+    """Managed Sirius runtime hands model config over through env vars plus a
+    patched llmcore loader that normally arrives via a bundled sitecustomize.
+    A process the agent spawns itself (Hive master / workers) gets no such
+    bootstrap, so install it here too: otherwise every child starts with an
+    empty llmclients and dies later on `llmclient.backend` (issue #10)."""
+    if not os.environ.get('GALLEY_MANAGED_MODEL_CONFIG_PATH'):
+        return False
+    import llmcore as _lc
+    if getattr(_lc, '_managed_loader_installed', False):
+        return True
+    roots = [os.environ.get('GALLEY_RUNNER_ROOT')]
+    core_pid = (os.environ.get('GALLEY_CORE_PID') or '').strip()
+    if core_pid.isdigit():
+        try:
+            import subprocess
+            exe = subprocess.run(['ps', '-p', core_pid, '-o', 'comm='],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+            if exe:
+                roots.append(os.path.join(os.path.dirname(os.path.dirname(exe)), 'Resources'))
+        except Exception:
+            pass
+    roots += ['/Applications/Sirius.app/Contents/Resources']
+    for root in roots:
+        if not root or not os.path.isdir(root):
+            continue
+        if root not in sys.path:
+            sys.path.append(root)
+        try:
+            from runner.managed_runtime import install_managed_mykey_loader
+            install_managed_mykey_loader()
+            _lc._managed_loader_installed = True
+            return True
+        except Exception as e:
+            print(f'[Warn] managed model loader at {root} unavailable: {type(e).__name__}: {e}', flush=True)
+    return False
+
+_install_managed_model_backend()
 from agent_loop import agent_runner_loop
 try:
     from plugins.hooks import discover_and_load; discover_and_load()
@@ -98,12 +137,18 @@ class GenericAgent:
         try: oldhistory, oldname = self.llmclient.backend.history, self.llmclient.backend.name
         except: oldhistory = oldname = None
         llm_sessions = []
+        _failed = []
         for k, cfg in mykeys.items():
             if not any(x in k for x in ['api', 'config', 'cookie']): continue
             try:
                 if 'mixin' in k: llm_sessions += [{'mixin_cfg': cfg}]
                 elif c := resolve_client(k): llm_sessions += [c]
-            except: pass
+            except Exception as e:
+                # Never swallow this: an empty llmclients used to surface much
+                # later as a bare AttributeError on llmclient.backend in run().
+                _failed.append((k, f'{type(e).__name__}: {e}'))
+        for k, why in _failed:
+            print(f'[ERROR] model config {k} unusable: {why}', flush=True)
         for i, s in enumerate(llm_sessions):
             if isinstance(s, dict) and 'mixin_cfg' in s:
                 try:
@@ -112,7 +157,12 @@ class GenericAgent:
                     else: llm_sessions[i] = ToolClient(mixin)
                 except Exception as e: print(f'\n\n\n[ERROR] Failed to init MixinSession with cfg {s["mixin_cfg"]}: {e}!!!\n\n')
         self.llmclients = llm_sessions
-        if not self.llmclients: return
+        if not self.llmclients:
+            # Loud, once per reload: the alternative is a thread that dies
+            # later on llmclient.backend with nothing pointing at the cause.
+            print('[ERROR] no usable model config — check GALLEY_MANAGED_MODEL_CONFIG_PATH '
+                  'or mykey.py; the agent cannot run until one resolves', flush=True)
+            return
         names = [c.backend.name if not isinstance(c, dict) else f'BADMIXIN_{i}' for i, c in enumerate(self.llmclients)]
         if oldname in names: self.llm_no = names.index(oldname)
         self.llmclient = self.llmclients[self.llm_no%len(self.llmclients)]
@@ -186,6 +236,14 @@ class GenericAgent:
             task = self.task_queue.get()
             images = task.get("images") or []
             if isinstance(task, str): break
+            if self.llmclient is None:
+                # load_llm_sessions() already printed why (no usable model
+                # config). Surface it per task and stop instead of dying on
+                # llmclient.backend further down (issue #10).
+                msg = '⚠️ 没有可用的模型配置，无法执行任务。请检查模型设置后重试。'
+                task.get("output", self._current_queue or queue.Queue()).put(
+                    {'done': msg, 'source': 'system'})
+                self.task_queue.task_done(); continue
             raw_query, source, display_queue = task["query"], task["source"], task["output"]
             raw_query = self._handle_slash_cmd(raw_query, display_queue)
             if raw_query is None:
